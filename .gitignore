@@ -1,0 +1,37 @@
+# Environment & Secrets (NEVER commit .env)
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Python / Virtual Environments
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.Python
+venv/
+.venv/
+env/
+
+# Runtime Data & Databases (generated at runtime)
+data/
+*.duckdb
+*.duckdb.wal
+*.log
+
+# Testing & Caches
+.pytest_cache/
+.coverage
+htmlcov/
+
+# OS & Editor Junk
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Installers / Large Binaries
+*.exe
+*.msi
+*.zip

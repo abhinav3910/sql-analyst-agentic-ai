@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agentic AI SQL Analyst v1</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col lg:flex-row font-sans">
+
+  <!-- LEFT SIDEBAR -->
+  <aside class="w-full lg:w-96 bg-slate-900 border-b lg:border-b-0 lg:border-r border-slate-800 p-4 flex flex-col gap-4 overflow-y-auto lg:h-screen">
+    <div class="flex items-center justify-between">
+      <div>
+        <h1 class="text-lg font-bold text-white tracking-tight">SQL Analyst <span class="text-xs px-2 py-0.5 rounded bg-indigo-600/30 text-indigo-300 border border-indigo-500/40">v1 Agentic</span></h1>
+        <p class="text-xs text-slate-400">LangGraph • Read-Only • Self-Improving</p>
+      </div>
+      <button onclick="resetSession()" class="text-xs px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">New Chat</button>
+    </div>
+
+    <!-- DATA SOURCE -->
+    <section class="bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-2.5">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">1. Data Source</span>
+        <button onclick="connectDemo()" class="text-[11px] text-indigo-400 hover:underline">Reset Demo DB</button>
+      </div>
+      <div id="dbStatusBadge" class="text-xs bg-emerald-950/60 border border-emerald-700/50 text-emerald-300 px-2.5 py-1.5 rounded-lg">
+        Loading connection...
+      </div>
+
+      <div class="flex gap-1.5">
+        <input id="dbUrlInput" type="text" placeholder="postgresql://... or sqlite:///..." class="flex-1 text-xs bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100 focus:outline-none focus:border-indigo-500" />
+        <button onclick="connectUrl()" class="text-xs px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 font-medium">Connect</button>
+      </div>
+
+      <label class="block">
+        <span class="text-[11px] text-slate-400">Or upload CSV / Excel (.csv, .xlsx):</span>
+        <input id="fileUploadInput" type="file" accept=".csv,.xlsx,.xls" onchange="uploadFile()" class="mt-1 block w-full text-xs text-slate-300 file:mr-2 file:py-1 file:px-2.5 file:rounded-lg file:border-0 file:text-xs file:bg-slate-800 file:text-slate-200 hover:file:bg-slate-700" />
+      </label>
+
+      <details class="text-xs">
+        <summary class="cursor-pointer text-slate-400 hover:text-slate-200">View Tables &amp; Hidden PII</summary>
+        <div id="tableList" class="mt-2 space-y-1.5 max-h-40 overflow-y-auto"></div>
+      </details>
+    </section>
+
+    <!-- AI & PRIVACY MODE -->
+    <section class="bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-2.5">
+      <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">2. AI &amp; Privacy Mode</span>
+      <select id="modeSelect" onchange="onModeChange()" class="w-full text-xs bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-slate-100 focus:outline-none focus:border-indigo-500">
+        <option value="B">Mode B — Cloud Zero-Row (Schema-Only)</option>
+        <option value="C">Mode C — Cloud Full Insights (PII Guard)</option>
+        <option value="A">Mode A — Private / Local (Ollama)</option>
+      </select>
+
+      <div id="cloudProviderWrapper">
+        <label class="text-[11px] text-slate-400">Cloud Provider (Modes B &amp; C)</label>
+        <select id="cloudProviderSelect" onchange="onModeChange()" class="mt-1 w-full text-xs bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100 focus:outline-none focus:border-indigo-500">
+          <option value="gemini">Google Gemini</option>
+          <option value="openai">OpenAI (GPT)</option>
+        </select>
+      </div>
+
+      <div id="modeContractBox" class="text-[11px] leading-relaxed bg-slate-900/90 border border-slate-800 rounded-lg p-2.5 text-slate-300 space-y-1"></div>
+
+      <div>
+        <label class="text-[11px] text-slate-400">Optional Model Override</label>
+        <input id="modelOverrideInput" type="text" placeholder="e.g. gpt-4o, gemini-2.5-pro, qwen2.5-coder:14b" class="mt-1 w-full text-xs bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100 focus:outline-none focus:border-indigo-500" />
+      </div>
+
+      <div>
+        <label class="text-[11px] text-slate-400">Blocked PII Columns (comma-separated)</label>
+        <input id="blockedColsInput" type="text" class="mt-1 w-full text-xs bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100 focus:outline-none focus:border-indigo-500" />
+      </div>
+    </section>
+
+    <!-- BUSINESS RULES & SELF-LEARNING -->
+    <section class="bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-2.5">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">3. Rules &amp; Self-Learning</span>
+        <button onclick="openModal('knowledge')" class="text-[11px] text-indigo-400 hover:underline">Inspect Memory &amp; Audit</button>
+      </div>
+      <div class="flex gap-1.5">
+        <input id="ruleInput" type="text" placeholder="Add rule (e.g. Exclude is_test = 1)" class="flex-1 text-xs bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100" />
+        <button onclick="addRule()" class="text-xs px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700">Add</button>
+      </div>
+      <div id="rulesList" class="space-y-1 max-h-36 overflow-y-auto text-xs"></div>
+    </section>
+  </aside>
+
+  <!-- MAIN WORKSPACE -->
+  <main class="flex-1 flex flex-col h-screen overflow-hidden">
+    <header class="px-6 py-3 border-b border-slate-800 bg-slate-900/50 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2 text-xs">
+        <span id="headerModePill" class="px-2.5 py-1 rounded-full bg-indigo-600/20 text-indigo-300 border border-indigo-500/40 font-medium">Mode B</span>
+        <span id="headerHealthText" class="text-slate-400">Ready</span>
+      </div>
+      <div class="flex flex-wrap gap-1.5">
+        <button onclick="quickAsk('Show monthly net revenue for 2026')" class="text-xs px-2.5 py-1 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">Monthly revenue</button>
+        <button onclick="quickAsk('Top 5 products by total sales revenue')" class="text-xs px-2.5 py-1 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">Top 5 products</button>
+        <button onclick="quickAsk('Revenue breakdown by region')" class="text-xs px-2.5 py-1 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">Revenue by region</button>
+        <button onclick="quickAsk('Show customer full_name, email and phone')" class="text-xs px-2.5 py-1 rounded-full bg-amber-950/60 hover:bg-amber-900/60 text-amber-300 border border-amber-700/40">Test PII Block</button>
+      </div>
+    </header>
+
+    <!-- FEED -->
+    <div id="chatFeed" class="flex-1 overflow-y-auto p-6 space-y-5">
+      <div class="max-w-3xl bg-slate-900/80 border border-slate-800 rounded-2xl p-5 space-y-2">
+        <h2 class="text-base font-semibold text-white">Ask your data anything in plain English</h2>
+        <p class="text-xs text-slate-300 leading-relaxed">
+          Your database is already loaded with a demo retail dataset. Switch between <b>Mode A</b> (100% offline Ollama),
+          <b>Mode B</b> (Gemini sees only schema — zero rows leave your server), or <b>Mode C</b> (Gemini writes full insights with PII blocked).
+          The agent validates SQL as <code>SELECT</code>-only, self-corrects errors automatically, and learns from verified queries over time.
+        </p>
+      </div>
+    </div>
+
+    <!-- PROMPT BAR -->
+    <form onsubmit="submitAsk(event)" class="p-4 border-t border-slate-800 bg-slate-900/60">
+      <div class="max-w-5xl mx-auto flex gap-2">
+        <input id="questionInput" type="text" required placeholder="Ask a question (e.g., Compare revenue by segment, or follow up: Now filter for South region)..." class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-4 py-3 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500" />
+        <button id="askBtn" type="submit" class="px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-sm font-semibold text-white disabled:opacity-50">Analyze</button>
+      </div>
+    </form>
+  </main>
+
+  <!-- KNOWLEDGE & AUDIT MODAL -->
+  <div id="modalOverlay" class="hidden fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-4xl w-full max-h-[85vh] flex flex-col">
+      <div class="px-5 py-3 border-b border-slate-800 flex items-center justify-between">
+        <h3 class="font-semibold text-sm text-white">Self-Learning Memory &amp; Audit Logs</h3>
+        <button onclick="closeModal()" class="text-xs px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700">Close</button>
+      </div>
+      <div id="modalBody" class="p-5 overflow-y-auto space-y-4 text-xs"></div>
+    </div>
+  </div>
+
+  <script>
+    let appConfig = null;
+    let sessionId = "sess-" + Math.random().toString(36).slice(2, 10);
+    let cardCounter = 0;
+    const cardDataStore = {};
+
+    async function init() {
+      const [cfgRes, healthRes] = await Promise.all([
+        fetch("/api/config"),
+        fetch("/api/health"),
+      ]);
+      appConfig = await cfgRes.json();
+      const health = await healthRes.json();
+
+      document.getElementById("modeSelect").value = appConfig.default_mode || "B";
+      document.getElementById("cloudProviderSelect").value = appConfig.cloud_provider || "gemini";
+      document.getElementById("blockedColsInput").value = (appConfig.blocked_columns || []).join(", ");
+      onModeChange();
+      renderDbStatus(health.database);
+
+      const ollamaMsg = health.ollama.available
+        ? `Ollama online (${health.ollama.models.length} model(s))`
+        : "Ollama offline";
+      const cloudKeys = [
+        health.gemini_configured ? "Gemini ready" : "Gemini key missing",
+        health.openai_configured ? "OpenAI ready" : "OpenAI key unset",
+      ].join(" • ");
+      document.getElementById("headerHealthText").textContent = `${cloudKeys} • ${ollamaMsg}`;
+
+      await loadRules();
+    }
+
+    function onModeChange() {
+      if (!appConfig) return;
+      const mode = document.getElementById("modeSelect").value;
+      const cp = document.getElementById("cloudProviderSelect").value || "gemini";
+      const cpWrap = document.getElementById("cloudProviderWrapper");
+      cpWrap.classList.toggle("opacity-50", mode === "A");
+      const modesMap = (appConfig.modes_by_provider && appConfig.modes_by_provider[cp]) || appConfig.modes;
+      const info = modesMap[mode];
+      document.getElementById("headerModePill").textContent = info.name;
+      document.getElementById("modeContractBox").innerHTML = `
+        <div><span class="text-indigo-300 font-semibold">Receives:</span> ${escapeHtml(info.what_llm_receives)}</div>
+        <div><span class="text-emerald-300 font-semibold">Decides:</span> ${escapeHtml(info.what_llm_decides)}</div>
+      `;
+    }
+
+    function renderDbStatus(db) {
+      document.getElementById("dbStatusBadge").innerHTML =
+        `<b>${escapeHtml(db.source_label)}</b><br><span class="text-[11px] opacity-80">Dialect: ${escapeHtml(db.dialect)} • ${db.table_count} table(s)</span>`;
+      const list = document.getElementById("tableList");
+      list.innerHTML = (db.tables || []).map(t => `
+        <div class="bg-slate-900 border border-slate-800 rounded p-2">
+          <div class="font-medium text-slate-200">${escapeHtml(t.table_name)} <span class="text-slate-500">(${t.row_count} rows)</span></div>
+          <div class="text-[11px] text-slate-400 truncate">${escapeHtml(t.columns.join(", "))}</div>
+          ${t.hidden_pii_count > 0 ? `<div class="text-[10px] text-amber-400 mt-0.5">${t.hidden_pii_count} PII column(s) blocked</div>` : ""}
+        </div>
+      `).join("");
+    }
+
+    async function loadRules() {
+      const res = await fetch("/api/knowledge");
+      const data = await res.json();
+      const box = document.getElementById("rulesList");
+      box.innerHTML = (data.rules || []).map(r => `
+        <div class="flex items-start justify-between gap-2 bg-slate-900 border border-slate-800 rounded p-2">
+          <span class="text-slate-300 leading-snug">${escapeHtml(r.rule_text)}</span>
+          <button onclick="deleteRule(${r.id})" class="text-slate-500 hover:text-rose-400 shrink-0">✕</button>
+        </div>
+      `).join("") || `<div class="text-slate-500">No business rules yet.</div>`;
+    }
+
+    async function addRule(customText = null) {
+      const input = document.getElementById("ruleInput");
+      const text = (customText ?? input.value).trim();
+      if (!text) return;
+      await fetch("/api/rules", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rule_text: text }),
+      });
+      if (!customText) input.value = "";
+      await loadRules();
+    }
+
+    async function deleteRule(id) {
+      await fetch(`/api/rules/${id}`, { method: "DELETE" });
+      await loadRules();
+    }
+
+    async function connectUrl() {
+      const url = document.getElementById("dbUrlInput").value.trim();
+      if (!url) return;
+      const res = await fetch("/api/connect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ database_url: url }),
+      });
+      const data = await res.json();
+      if (!res.ok) return alert(data.detail || "Connection failed");
+      renderDbStatus(data);
+      await loadRules();
+    }
+
+    async function connectDemo() {
+      const res = await fetch("/api/connect-demo", { method: "POST" });
+      const data = await res.json();
+      renderDbStatus(data);
+      await loadRules();
+    }
+
+    async function uploadFile() {
+      const input = document.getElementById("fileUploadInput");
+      if (!input.files.length) return;
+      const form = new FormData();
+      form.append("file", input.files[0]);
+      const res = await fetch("/api/upload", { method: "POST", body: form });
+      const data = await res.json();
+      if (!res.ok) return alert(data.detail || "Upload failed");
+      renderDbStatus(data);
+      await loadRules();
+    }
+
+    function resetSession() {
+      sessionId = "sess-" + Math.random().toString(36).slice(2, 10);
+      document.getElementById("chatFeed").innerHTML = `
+        <div class="max-w-3xl bg-slate-900/80 border border-slate-800 rounded-2xl p-4 text-xs text-slate-300">
+          Started a fresh conversation session (<code>${sessionId}</code>).
+        </div>`;
+    }
+
+    function quickAsk(q) {
+      document.getElementById("questionInput").value = q;
+      submitAsk(new Event("submit"));
+    }
+
+    async function submitAsk(e) {
+      e.preventDefault();
+      const input = document.getElementById("questionInput");
+      const btn = document.getElementById("askBtn");
+      const question = input.value.trim();
+      if (!question) return;
+
+      const mode = document.getElementById("modeSelect").value;
+      const cloudProvider = document.getElementById("cloudProviderSelect").value;
+      const modelOverride = document.getElementById("modelOverrideInput").value.trim() || null;
+      const blockedCols = document.getElementById("blockedColsInput").value
+        .split(",").map(s => s.trim()).filter(Boolean);
+
+      appendUserBubble(question);
+      input.value = "";
+      btn.disabled = true;
+      btn.textContent = "Thinking...";
+      const loadingId = appendLoadingCard();
+
+      try {
+        const res = await fetch("/api/ask", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            question,
+            mode,
+            cloud_provider: mode === "A" ? null : cloudProvider,
+            session_id: sessionId,
+            model_override: modelOverride,
+            blocked_columns: blockedCols,
+          }),
+        });
+        const data = await res.json();
+        document.getElementById(loadingId)?.remove();
+        renderResultCard(question, data);
+      } catch (err) {
+        document.getElementById(loadingId)?.remove();
+        renderErrorCard(String(err));
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Analyze";
+      }
+    }
+
+    function appendUserBubble(text) {
+      const feed = document.getElementById("chatFeed");
+      const el = document.createElement("div");
+      el.className = "flex justify-end";
+      el.innerHTML = `<div class="max-w-2xl bg-indigo-600 text-white text-sm px-4 py-2.5 rounded-2xl rounded-tr-sm shadow">${escapeHtml(text)}</div>`;
+      feed.appendChild(el);
+      feed.scrollTop = feed.scrollHeight;
+    }
+
+    function appendLoadingCard() {
+      const id = "loading-" + Date.now();
+      const feed = document.getElementById("chatFeed");
+      const el = document.createElement("div");
+      el.id = id;
+      el.className = "max-w-4xl bg-slate-900 border border-slate-800 rounded-2xl p-4 text-xs text-slate-400 animate-pulse";
+      el.textContent = "Agent running: inspecting schema → generating read-only SQL → validating guardrails → executing...";
+      feed.appendChild(el);
+      feed.scrollTop = feed.scrollHeight;
+      return id;
+    }
+
+    function renderErrorCard(msg) {
+      const feed = document.getElementById("chatFeed");
+      const el = document.createElement("div");
+      el.className = "max-w-4xl bg-rose-950/50 border border-rose-800 rounded-2xl p-4 text-xs text-rose-200";
+      el.textContent = msg;
+      feed.appendChild(el);
+    }
+
+    function renderResultCard(question, data) {
+      const feed = document.getElementById("chatFeed");
+      const id = ++cardCounter;
+      cardDataStore[id] = { question, data };
+
+      const badges = [
+        `<span class="px-2 py-0.5 rounded bg-slate-800 text-slate-300">${escapeHtml(data.mode_name)}</span>`,
+        `<span class="px-2 py-0.5 rounded bg-slate-800 text-slate-400">${data.latency_ms} ms</span>`,
+      ];
+      if (data.self_corrected) {
+        badges.push(`<span class="px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-700/50">Self-Corrected (${data.retries_used} retry)</span>`);
+      }
+      if (data.learned_hint_used) {
+        badges.push(`<span class="px-2 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-700/50">Used Learned Memory</span>`);
+      }
+
+      if (data.status === "error") {
+        const el = document.createElement("div");
+        el.className = "max-w-4xl bg-rose-950/40 border border-rose-800/70 rounded-2xl p-5 space-y-2";
+        el.innerHTML = `
+          <div class="flex flex-wrap gap-1.5 text-[11px]">${badges.join("")}</div>
+          <div class="text-sm font-medium text-rose-200">Unable to run query safely</div>
+          <div class="text-xs text-rose-300">${escapeHtml(data.error_message || "Unknown error")}</div>
+          ${data.sql_query ? `<pre class="text-[11px] bg-slate-950 p-2.5 rounded border border-slate-800 overflow-x-auto text-slate-300">${escapeHtml(data.sql_query)}</pre>` : ""}
+        `;
+        feed.appendChild(el);
+        feed.scrollTop = feed.scrollHeight;
+        return;
+      }
+
+      if (data.status === "clarification") {
+        const el = document.createElement("div");
+        el.className = "max-w-4xl bg-amber-950/30 border border-amber-700/50 rounded-2xl p-5 space-y-2";
+        el.innerHTML = `
+          <div class="flex flex-wrap gap-1.5 text-[11px]">${badges.join("")}</div>
+          <div class="text-sm text-amber-200 font-medium">Quick Clarification Needed</div>
+          <div class="text-sm text-slate-200">${escapeHtml(data.clarification_question || data.summary)}</div>
+        `;
+        feed.appendChild(el);
+        feed.scrollTop = feed.scrollHeight;
+        return;
+      }
+
+      const kpiHtml = (data.kpis || []).map(k => `
+        <div class="bg-slate-950 border border-slate-800 rounded-xl px-3 py-2">
+          <div class="text-[11px] text-slate-400">${escapeHtml(k.label)}</div>
+          <div class="text-base font-bold text-white">${escapeHtml(String(k.value))}</div>
+        </div>
+      `).join("");
+
+      const findingsHtml = (data.key_findings || []).length
+        ? `<ul class="list-disc pl-5 text-xs text-slate-300 space-y-1">${data.key_findings.map(f => `<li>${escapeHtml(f)}</li>`).join("")}</ul>`
+        : "";
+
+      const hasChart = data.chart && data.chart.type !== "table" && data.rows.length > 0;
+      const defaultTab = hasChart ? "chart" : "table";
+
+      const el = document.createElement("div");
+      el.className = "max-w-5xl bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4";
+      el.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap gap-1.5 text-[11px]">${badges.join("")}</div>
+          <div class="text-[11px] text-slate-400">SQL: ${escapeHtml(data.model_used.sql_architect || "")} | Insights: ${escapeHtml(data.model_used.insights_analyst || "")}</div>
+        </div>
+
+        <div class="space-y-2">
+          <p class="text-sm text-slate-100 leading-relaxed">${escapeHtml(data.summary)}</p>
+          ${findingsHtml}
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">${kpiHtml}</div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
+          <div class="flex gap-1.5 text-xs">
+            ${hasChart ? `<button onclick="switchTab(${id}, 'chart')" id="tabbtn-${id}-chart" class="px-3 py-1 rounded-lg ${defaultTab === 'chart' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300'}">Chart</button>` : ""}
+            <button onclick="switchTab(${id}, 'table')" id="tabbtn-${id}-table" class="px-3 py-1 rounded-lg ${defaultTab === 'table' ? 'bg-indigo-600 text-white' : 'bg-slate-800 text-slate-300'}">Data Table (${data.row_count})</button>
+            <button onclick="switchTab(${id}, 'sql')" id="tabbtn-${id}-sql" class="px-3 py-1 rounded-lg bg-slate-800 text-slate-300">SQL Query</button>
+          </div>
+          <div class="flex gap-1.5 text-xs">
+            <button onclick="downloadCsv(${id})" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">Download CSV</button>
+            <button onclick="upvoteQuery(${id}, this)" class="px-2.5 py-1 rounded-lg bg-emerald-950/60 hover:bg-emerald-900/60 text-emerald-300 border border-emerald-700/50">👍 Verify &amp; Teach</button>
+          </div>
+        </div>
+
+        ${hasChart ? `<div id="tab-${id}-chart" class="${defaultTab === 'chart' ? '' : 'hidden'} bg-slate-950 rounded-xl p-3 border border-slate-800"><canvas id="canvas-${id}" height="110"></canvas></div>` : ""}
+
+        <div id="tab-${id}-table" class="${defaultTab === 'table' ? '' : 'hidden'} overflow-x-auto max-h-80 border border-slate-800 rounded-xl">
+          ${renderTableHtml(data.columns, data.rows)}
+        </div>
+
+        <div id="tab-${id}-sql" class="hidden space-y-2">
+          <pre class="text-xs bg-slate-950 p-3 rounded-xl border border-slate-800 overflow-x-auto text-emerald-300">${escapeHtml(data.sql_query)}</pre>
+          <div class="text-[11px] text-slate-400">${escapeHtml(data.sql_reasoning)}</div>
+        </div>
+
+        ${data.learned_rule_suggestion ? `
+          <div class="flex items-center justify-between gap-2 bg-indigo-950/30 border border-indigo-700/40 rounded-xl px-3 py-2 text-xs">
+            <span class="text-indigo-200"><b>Suggested Rule:</b> ${escapeHtml(data.learned_rule_suggestion)}</span>
+            <button onclick="addRule(${JSON.stringify(data.learned_rule_suggestion)}); this.disabled=true; this.textContent='Saved';" class="px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white shrink-0">Save Rule</button>
+          </div>` : ""}
+      `;
+
+      feed.appendChild(el);
+      if (hasChart) renderChart(`canvas-${id}`, data);
+      feed.scrollTop = feed.scrollHeight;
+    }
+
+    function renderTableHtml(columns, rows) {
+      if (!rows.length) return `<div class="p-4 text-xs text-slate-500">No rows returned.</div>`;
+      const ths = columns.map(c => `<th class="px-3 py-2 text-left text-[11px] font-semibold text-slate-300 bg-slate-950 sticky top-0">${escapeHtml(c)}</th>`).join("");
+      const trs = rows.map(r => `<tr class="border-t border-slate-800/80 hover:bg-slate-800/30">${columns.map(c => `<td class="px-3 py-1.5 text-xs text-slate-200 whitespace-nowrap">${escapeHtml(String(r[c] ?? ""))}</td>`).join("")}</tr>`).join("");
+      return `<table class="w-full border-collapse"><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table>`;
+    }
+
+    function renderChart(canvasId, data) {
+      const ctx = document.getElementById(canvasId);
+      if (!ctx) return;
+      const labels = data.rows.map(r => String(r[data.chart.x_col] ?? ""));
+      const values = data.rows.map(r => Number(r[data.chart.y_col] ?? 0));
+      const palette = ["#6366f1", "#10b981", "#f59e0b", "#ec4899", "#06b6d4", "#8b5cf6", "#ef4444"];
+      new Chart(ctx, {
+        type: data.chart.type,
+        data: {
+          labels,
+          datasets: [{
+            label: data.chart.y_col,
+            data: values,
+            backgroundColor: data.chart.type === "pie" ? palette : "rgba(99, 102, 241, 0.7)",
+            borderColor: "#818cf8",
+            borderWidth: 2,
+            tension: 0.25,
+          }],
+        },
+        options: {
+          responsive: true,
+          plugins: { legend: { labels: { color: "#cbd5e1" } } },
+          scales: data.chart.type === "pie" ? {} : {
+            x: { ticks: { color: "#94a3b8" }, grid: { color: "#1e293b" } },
+            y: { ticks: { color: "#94a3b8" }, grid: { color: "#1e293b" } },
+          },
+        },
+      });
+    }
+
+    function switchTab(id, tab) {
+      ["chart", "table", "sql"].forEach(t => {
+        const panel = document.getElementById(`tab-${id}-${t}`);
+        const btn = document.getElementById(`tabbtn-${id}-${t}`);
+        if (panel) panel.classList.toggle("hidden", t !== tab);
+        if (btn) {
+          btn.classList.toggle("bg-indigo-600", t === tab);
+          btn.classList.toggle("text-white", t === tab);
+          btn.classList.toggle("bg-slate-800", t !== tab);
+          btn.classList.toggle("text-slate-300", t !== tab);
+        }
+      });
+    }
+
+    function downloadCsv(id) {
+      const entry = cardDataStore[id];
+      if (!entry) return;
+      const { columns, rows } = entry.data;
+      const lines = [columns.join(",")];
+      for (const r of rows) {
+        lines.push(columns.map(c => `"${String(r[c] ?? "").replace(/"/g, '""')}"`).join(","));
+      }
+      const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `sql-analyst-result-${id}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    async function upvoteQuery(id, btn) {
+      const entry = cardDataStore[id];
+      if (!entry) return;
+      const { question, data } = entry;
+      await fetch("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          question,
+          sql_query: data.sql_query,
+          helpful: true,
+          chart_type: data.chart?.type || "table",
+          x_col: data.chart?.x_col || null,
+          y_col: data.chart?.y_col || null,
+        }),
+      });
+      btn.textContent = "✓ Learned";
+      btn.disabled = true;
+    }
+
+    async function openModal() {
+      const [kRes, aRes] = await Promise.all([fetch("/api/knowledge"), fetch("/api/audit")]);
+      const k = await kRes.json();
+      const a = await aRes.json();
+      document.getElementById("modalBody").innerHTML = `
+        <div>
+          <h4 class="font-semibold text-indigo-300 mb-2">Verified Query Memory (${k.learned_queries_count})</h4>
+          <div class="space-y-2">${(k.learned_queries || []).map(q => `
+            <div class="bg-slate-950 border border-slate-800 rounded p-2.5">
+              <div class="text-slate-200 font-medium">${escapeHtml(q.question)} <span class="text-emerald-400">(${q.source} • 👍 ${q.upvotes})</span></div>
+              <pre class="text-[11px] text-slate-400 mt-1 overflow-x-auto">${escapeHtml(q.sql_query)}</pre>
+            </div>`).join("") || "<p class='text-slate-500'>No learned queries yet.</p>"}
+          </div>
+        </div>
+        <div>
+          <h4 class="font-semibold text-amber-300 mb-2">Self-Correction Lessons (${k.learned_lessons_count})</h4>
+          <div class="space-y-1.5">${(k.learned_lessons || []).map(l => `
+            <div class="bg-slate-950 border border-slate-800 rounded p-2 text-slate-300">${escapeHtml(l.lesson_text)}</div>`).join("") || "<p class='text-slate-500'>No self-correction lessons recorded yet.</p>"}
+          </div>
+        </div>
+        <div>
+          <h4 class="font-semibold text-emerald-300 mb-2">Recent Audit Log</h4>
+          <div class="space-y-1.5">${(a.logs || []).map(log => `
+            <div class="bg-slate-950 border border-slate-800 rounded p-2 flex flex-col gap-1">
+              <div class="flex justify-between text-slate-300">
+                <span><b>Mode ${escapeHtml(log.mode)}</b> • ${escapeHtml(log.question)}</span>
+                <span class="${log.status === 'success' ? 'text-emerald-400' : 'text-rose-400'}">${escapeHtml(log.status)} (${log.retries_used} retries, ${log.latency_ms}ms)</span>
+              </div>
+              <code class="text-[10px] text-slate-400 truncate">${escapeHtml(log.sql_query || log.error_message || "")}</code>
+            </div>`).join("") || "<p class='text-slate-500'>No queries logged yet.</p>"}
+          </div>
+        </div>
+      `;
+      document.getElementById("modalOverlay").classList.remove("hidden");
+    }
+
+    function closeModal() {
+      document.getElementById("modalOverlay").classList.add("hidden");
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+    }
+
+    init();
+  </script>
+</body>
+</html>
