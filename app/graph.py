@@ -24,6 +24,7 @@ from langgraph.graph import END, START, StateGraph
 from app.config import CloudProvider, ModeId, get_mode_profiles, settings
 from app.db_manager import DatabaseManager, compute_kpis
 from app.guardrails import sanitize_error_for_mode_b, validate_and_secure_sql
+from app.history_store import HistoryStore
 from app.learning_store import LearningStore
 from app.llm import build_chat_model, invoke_structured, resolve_model_name
 from app.models import InsightsOutput, SQLGenerationOutput, TableSelectionOutput
@@ -80,9 +81,15 @@ class AnalystState(TypedDict):
 class SQLAnalystEngine:
     """Encapsulates the compiled LangGraph agent, DB manager, and learning store."""
 
-    def __init__(self, db_manager: DatabaseManager, store: LearningStore) -> None:
+    def __init__(
+        self,
+        db_manager: DatabaseManager,
+        store: LearningStore,
+        history_store: HistoryStore | None = None,
+    ) -> None:
         self.db = db_manager
         self.store = store
+        self.history_store = history_store
         self.checkpointer = MemorySaver()
         self.graph = self._build_graph()
 
@@ -166,7 +173,14 @@ class SQLAnalystEngine:
         lessons = [l["lesson_text"] for l in self.store.get_lessons(fingerprint, limit=5)]
         selected = [t["table_name"] for t in tables] if len(tables) <= 6 else []
 
-        return {
+        # Restore Q & SQL context from disk JSON if MemorySaver is empty (e.g. after server restart)
+        restored_history: list[dict[str, str]] = []
+        if not state.get("history") and self.history_store is not None:
+            restored_history = self.history_store.get_recent_q_sql_history(
+                state["session_id"], limit=3
+            )
+
+        out: dict[str, Any] = {
             "dialect": self.db.dialect,
             "schema_fingerprint": fingerprint,
             "all_tables": tables,
@@ -176,6 +190,9 @@ class SQLAnalystEngine:
             "learned_lessons": lessons,
             "status": "running",
         }
+        if restored_history:
+            out["history"] = restored_history
+        return out
 
     def _node_route_tables(self, state: AnalystState) -> dict[str, Any]:
         mode = state["mode"]
@@ -613,7 +630,7 @@ class SQLAnalystEngine:
         if chart_type != "table" and (x_col not in cols or y_col not in cols):
             chart_type = "table"
 
-        return {
+        response_payload = {
             "status": final_state.get("status", "error"),
             "mode": mode,
             "mode_name": profile["name"],
@@ -645,3 +662,6 @@ class SQLAnalystEngine:
             "query_id": final_state.get("query_id"),
             "latency_ms": total_ms,
         }
+        if self.history_store is not None:
+            self.history_store.append_turn(session_id, question, response_payload)
+        return response_payload

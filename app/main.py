@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from app.config import get_mode_profiles, settings
 from app.db_manager import DatabaseManager
 from app.graph import SQLAnalystEngine
+from app.history_store import HistoryStore
 from app.learning_store import LearningStore
 from app.llm import check_ollama_health, get_role_descriptions
 from app.models import (
@@ -34,7 +35,12 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 db_manager = DatabaseManager()
 learning_store = LearningStore()
-analyst_engine = SQLAnalystEngine(db_manager=db_manager, store=learning_store)
+history_store = HistoryStore()
+analyst_engine = SQLAnalystEngine(
+    db_manager=db_manager,
+    store=learning_store,
+    history_store=history_store,
+)
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -174,3 +180,26 @@ def delete_rule(rule_id: int) -> dict[str, str]:
 def get_audit_logs(limit: int = 25) -> dict[str, Any]:
     """Return recent SQL query audit logs."""
     return {"logs": learning_store.list_audit_logs(limit=limit)}
+
+
+@app.get("/api/history")
+def list_history_sessions() -> dict[str, Any]:
+    """List saved chat session JSON files from data/history/."""
+    return {"sessions": history_store.list_sessions()}
+
+
+@app.get("/api/history/{session_id}")
+def get_history_session(session_id: str) -> dict[str, Any]:
+    """Load one saved session JSON file with all turns and chart/table payloads."""
+    session = history_store.load_session(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Session history not found.")
+    return session
+
+
+@app.delete("/api/history/{session_id}")
+def delete_history_session(session_id: str) -> dict[str, str]:
+    """Delete a saved session JSON file."""
+    if not history_store.delete_session(session_id):
+        raise HTTPException(status_code=404, detail="Session history not found.")
+    return {"status": "deleted"}

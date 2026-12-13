@@ -11,14 +11,34 @@
 
   <!-- LEFT SIDEBAR -->
   <aside class="w-full lg:w-96 bg-slate-900 border-b lg:border-b-0 lg:border-r border-slate-800 p-4 flex flex-col gap-4 overflow-y-auto lg:h-screen">
-    <div class="flex items-center justify-between">
+    <div class="flex items-center justify-between gap-2">
       <div>
         <h1 class="text-lg font-bold text-white tracking-tight">SQL Analyst <span class="text-xs px-2 py-0.5 rounded bg-indigo-600/30 text-indigo-300 border border-indigo-500/40">v1 Agentic</span></h1>
         <p class="text-xs text-slate-400">LangGraph • Read-Only • Self-Improving</p>
       </div>
-      <button onclick="resetSession()" class="text-xs px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">New Chat</button>
+      <div class="flex items-center gap-1.5">
+        <button id="historyTabBtn" onclick="toggleSidebarTab('history')" class="text-xs px-2.5 py-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">History <span id="historyCountBadge" class="text-[10px] text-indigo-300">(0)</span></button>
+        <button onclick="resetSession()" class="text-xs px-2.5 py-1.5 rounded bg-indigo-600 hover:bg-indigo-500 text-white font-medium">New Chat</button>
+      </div>
     </div>
 
+    <!-- SIDEBAR TABS: SETUP vs HISTORY -->
+    <div class="grid grid-cols-2 gap-1 bg-slate-950 p-1 rounded-lg border border-slate-800 text-xs">
+      <button id="tabBtnSetup" onclick="toggleSidebarTab('setup')" class="py-1.5 rounded-md bg-indigo-600 text-white font-medium">Setup &amp; Rules</button>
+      <button id="tabBtnHistory" onclick="toggleSidebarTab('history')" class="py-1.5 rounded-md text-slate-300 hover:text-white">Saved History</button>
+    </div>
+
+    <!-- SAVED SESSIONS HISTORY PANEL -->
+    <div id="sidebarHistoryPanel" class="hidden flex-1 flex flex-col gap-2.5 overflow-y-auto">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Saved Sessions (data/history)</span>
+        <button onclick="loadHistoryList()" class="text-[11px] text-indigo-400 hover:underline">Refresh</button>
+      </div>
+      <div id="historySessionsList" class="space-y-2 text-xs"></div>
+    </div>
+
+    <!-- SETUP PANEL -->
+    <div id="sidebarSetupPanel" class="flex flex-col gap-4">
     <!-- DATA SOURCE -->
     <section class="bg-slate-950/70 border border-slate-800 rounded-xl p-3 space-y-2.5">
       <div class="flex items-center justify-between">
@@ -87,6 +107,7 @@
       </div>
       <div id="rulesList" class="space-y-1 max-h-36 overflow-y-auto text-xs"></div>
     </section>
+    </div>
   </aside>
 
   <!-- MAIN WORKSPACE -->
@@ -138,7 +159,9 @@
 
   <script>
     let appConfig = null;
-    let sessionId = "sess-" + Math.random().toString(36).slice(2, 10);
+    const SESSION_STORAGE_KEY = "sql_analyst_active_session";
+    let sessionId = localStorage.getItem(SESSION_STORAGE_KEY) || ("sess-" + Math.random().toString(36).slice(2, 10));
+    localStorage.setItem(SESSION_STORAGE_KEY, sessionId);
     let cardCounter = 0;
     const cardDataStore = {};
 
@@ -166,6 +189,88 @@
       document.getElementById("headerHealthText").textContent = `${cloudKeys} • ${ollamaMsg}`;
 
       await loadRules();
+      await restoreInitialSession();
+    }
+
+    function toggleSidebarTab(tab) {
+      const isHist = tab === "history";
+      document.getElementById("sidebarHistoryPanel").classList.toggle("hidden", !isHist);
+      document.getElementById("sidebarSetupPanel").classList.toggle("hidden", isHist);
+
+      const btnSetup = document.getElementById("tabBtnSetup");
+      const btnHist = document.getElementById("tabBtnHistory");
+      btnSetup.className = isHist
+        ? "py-1.5 rounded-md text-slate-300 hover:text-white"
+        : "py-1.5 rounded-md bg-indigo-600 text-white font-medium";
+      btnHist.className = isHist
+        ? "py-1.5 rounded-md bg-indigo-600 text-white font-medium"
+        : "py-1.5 rounded-md text-slate-300 hover:text-white";
+
+      if (isHist) loadHistoryList();
+    }
+
+    async function loadHistoryList() {
+      const res = await fetch("/api/history");
+      const data = await res.json();
+      const sessions = data.sessions || [];
+      document.getElementById("historyCountBadge").textContent = `(${sessions.length})`;
+      const box = document.getElementById("historySessionsList");
+      if (!sessions.length) {
+        box.innerHTML = `<div class="text-slate-500 bg-slate-950/60 border border-slate-800 rounded-xl p-3">No saved sessions yet. Ask a question to create your first session JSON file.</div>`;
+        return sessions;
+      }
+      box.innerHTML = sessions.map(s => {
+        const active = s.session_id === sessionId;
+        const when = s.updated_at ? new Date(s.updated_at).toLocaleString() : "";
+        return `
+          <div class="group border rounded-xl p-2.5 cursor-pointer transition ${active ? 'bg-indigo-950/50 border-indigo-500/70' : 'bg-slate-950/70 border-slate-800 hover:border-slate-600'}" onclick="openSavedSession('${escapeHtml(s.session_id)}')">
+            <div class="flex items-start justify-between gap-2">
+              <div class="font-medium text-slate-100 line-clamp-2">${escapeHtml(s.title)}</div>
+              <button onclick="event.stopPropagation(); deleteSavedSession('${escapeHtml(s.session_id)}')" class="text-slate-500 hover:text-rose-400 shrink-0" title="Delete session">✕</button>
+            </div>
+            <div class="mt-1 flex items-center justify-between text-[10px] text-slate-400">
+              <span>${s.turn_count} turn(s) • ${escapeHtml(s.filename)}</span>
+              <span>${escapeHtml(when)}</span>
+            </div>
+          </div>
+        `;
+      }).join("");
+      return sessions;
+    }
+
+    async function restoreInitialSession() {
+      const sessions = await loadHistoryList();
+      const hasCurrent = sessions.some(s => s.session_id === sessionId);
+      if (hasCurrent) {
+        await openSavedSession(sessionId);
+      } else if (sessions.length > 0) {
+        await openSavedSession(sessions[0].session_id);
+      }
+    }
+
+    async function openSavedSession(targetId) {
+      const res = await fetch(`/api/history/${encodeURIComponent(targetId)}`);
+      if (!res.ok) return;
+      const session = await res.json();
+      sessionId = session.session_id;
+      localStorage.setItem(SESSION_STORAGE_KEY, sessionId);
+
+      const feed = document.getElementById("chatFeed");
+      feed.innerHTML = "";
+      for (const turn of (session.turns || [])) {
+        appendUserBubble(turn.question);
+        renderResultCard(turn.question, turn.response);
+      }
+      await loadHistoryList();
+    }
+
+    async function deleteSavedSession(targetId) {
+      await fetch(`/api/history/${encodeURIComponent(targetId)}`, { method: "DELETE" });
+      if (targetId === sessionId) {
+        resetSession();
+      } else {
+        await loadHistoryList();
+      }
     }
 
     function onModeChange() {
@@ -261,10 +366,12 @@
 
     function resetSession() {
       sessionId = "sess-" + Math.random().toString(36).slice(2, 10);
+      localStorage.setItem(SESSION_STORAGE_KEY, sessionId);
       document.getElementById("chatFeed").innerHTML = `
         <div class="max-w-3xl bg-slate-900/80 border border-slate-800 rounded-2xl p-4 text-xs text-slate-300">
-          Started a fresh conversation session (<code>${sessionId}</code>).
+          Started a fresh conversation session (<code>${sessionId}</code>). Previous chats remain saved in <b>History</b>.
         </div>`;
+      loadHistoryList();
     }
 
     function quickAsk(q) {
@@ -307,6 +414,7 @@
         const data = await res.json();
         document.getElementById(loadingId)?.remove();
         renderResultCard(question, data);
+        await loadHistoryList();
       } catch (err) {
         document.getElementById(loadingId)?.remove();
         renderErrorCard(String(err));
